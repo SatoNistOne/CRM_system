@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+node_modules/
+dist/
+release/
+test-results/
+playwright-report/
+client/android/app/src/main/assets/public/
+client/android/.gradle/
+client/android/local.properties
+client/android/**/build/

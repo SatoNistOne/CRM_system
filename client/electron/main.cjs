@@ -1,9 +1,11 @@
 const { app, BrowserWindow, net, protocol, session } = require("electron");
+const { existsSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const dist = path.resolve(__dirname, "../dist");
-const appUrl = "crm://app/index.html";
+const lanConfig = path.join(dist, "lan-origin.json");
+const appUrl = existsSync(lanConfig) ? JSON.parse(readFileSync(lanConfig, "utf8")) : "crm://app/index.html";
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "crm", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -32,6 +34,7 @@ function openWindow() {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", event => event.preventDefault());
+  win.webContents.on("will-redirect", event => event.preventDefault());
   win.webContents.on("will-attach-webview", event => event.preventDefault());
   void win.loadURL(appUrl);
 }

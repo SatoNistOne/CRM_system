@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 
+def capacitorConfig = file('src/main/assets/capacitor.config.json')
+def lanDemo = capacitorConfig.exists() &&
+    new groovy.json.JsonSlurper().parse(capacitorConfig).server?.cleartext == true
+
 android {
     namespace = "org.konturcrm.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -9,11 +13,15 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "0.1.0"
+        manifestPlaceholders["crmCleartext"] = "false"
         aaptOptions {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
     buildTypes {
+        debug {
+            manifestPlaceholders["crmCleartext"] = lanDemo.toString()
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

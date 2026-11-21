@@ -67,17 +67,22 @@ export function saveSetting(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch {}
 }
 
-export function serverOrigin(address: string): string {
+export function serverOrigin(): string {
+  const desktop = location.protocol === "crm:";
+  const android = location.origin === "https://localhost";
+  if (!desktop && !android) return location.origin;
+
+  const address = import.meta.env.VITE_API_URL || (desktop ? "http://127.0.0.1:8000" : "");
   let url: URL;
   try { url = new URL(address.trim()); } catch {
-    throw new Error("Введи адрес сервера, например https://crm.example.org.");
+    throw new Error("Адрес сервера не задан в настройках сборки.");
   }
 
   const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   if (url.username || url.password || url.search || url.hash || url.pathname !== "/") {
-    throw new Error("Укажи адрес сервера без пути и учётных данных.");
+    throw new Error("В сборке задан неверный адрес сервера.");
   }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback && location.origin !== "https://localhost")) {
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback && desktop)) {
     throw new Error("Для сервера нужен HTTPS. Локальная разработка на ПК допускает HTTP.");
   }
   return url.origin;
@@ -99,7 +104,7 @@ export function api(origin: string, token?: string) {
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      throw new ApiError(0, "Не удалось связаться с сервером. Проверь адрес и подключение.");
+      throw new ApiError(0, "Не удалось связаться с сервером. Проверь подключение.");
     }
     if (!response.ok) {
       const payload = await response.json().catch(() => null) as { detail?: unknown } | null;

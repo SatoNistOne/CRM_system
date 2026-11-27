@@ -7,13 +7,23 @@ export interface User {
   login: string;
   email: string | null;
   role: Role;
+  archived_at: string | null;
 }
 
 export interface Customer {
   id: string;
   name: string;
   phone: string | null;
+  email: string | null;
   owner_id: string;
+  archived_at: string | null;
+}
+
+export interface CustomerNote {
+  id: string;
+  text: string;
+  author_login: string;
+  created_at: string;
 }
 
 export interface Deal {
@@ -23,14 +33,17 @@ export interface Deal {
   assigned_to: string;
   amount: string;
   status: DealStatus;
+  archived_at: string | null;
 }
 
 export interface Task {
   id: string;
   title: string;
   deal_id: string | null;
+  deal_title: string | null;
   assigned_to: string;
   status: TaskStatus;
+  due_date: string | null;
 }
 
 export interface Summary {
@@ -47,9 +60,13 @@ export interface Session {
 export interface Workspace {
   user: User;
   users: User[];
+  archivedUsers: User[];
   customers: Customer[];
+  archivedCustomers: Customer[];
   deals: Deal[];
+  archivedDeals: Deal[];
   tasks: Task[];
+  archivedTasks: Task[];
   summary: Summary;
 }
 
@@ -92,7 +109,7 @@ export function api(origin: string, token?: string) {
   return async function request<T>(path: string, { signal, body, method = "GET" }: {
     signal?: AbortSignal;
     body?: object;
-    method?: "GET" | "POST" | "PATCH";
+    method?: "GET" | "POST" | "PATCH" | "DELETE";
   } = {}): Promise<T> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = "Bearer " + token;
@@ -118,18 +135,23 @@ export function api(origin: string, token?: string) {
       throw new ApiError(response.status, typeof payload?.detail === "string"
         ? payload.detail : defaults[response.status] || "Ошибка сервера. Повтори позже.");
     }
+    if (response.status === 204) return undefined as T;
     return response.json() as Promise<T>;
   };
 }
 
 export async function loadWorkspace(request: ReturnType<typeof api>, signal: AbortSignal): Promise<Workspace> {
   const user = await request<User>("/auth/me", { signal });
-  const [users, customers, deals, tasks, summary] = await Promise.all([
+  const [users, archivedUsers, customers, archivedCustomers, deals, archivedDeals, tasks, archivedTasks, summary] = await Promise.all([
     user.role === "admin" ? request<User[]>("/users", { signal }) : Promise.resolve([user]),
+    user.role === "admin" ? request<User[]>("/users?archived=true", { signal }) : Promise.resolve([]),
     request<Customer[]>("/customers", { signal }),
+    request<Customer[]>("/customers?archived=true", { signal }),
     request<Deal[]>("/deals", { signal }),
+    request<Deal[]>("/deals?archived=true", { signal }),
     request<Task[]>("/tasks", { signal }),
+    request<Task[]>("/tasks?archived=true", { signal }),
     request<Summary>("/stats/summary", { signal }),
   ]);
-  return { user, users, customers, deals, tasks, summary };
+  return { user, users, archivedUsers, customers, archivedCustomers, deals, archivedDeals, tasks, archivedTasks, summary };
 }

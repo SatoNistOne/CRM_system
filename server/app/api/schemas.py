@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, ClassVar
 from uuid import UUID
@@ -10,6 +10,7 @@ from app.models import DealStatus, Role, TaskStatus
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
 Email = Annotated[str, StringConstraints(strip_whitespace=True, max_length=254)]
+ContactEmail = Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
 Password = Annotated[str, StringConstraints(min_length=12, max_length=128)]
 Amount = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2, allow_inf_nan=False)]
 
@@ -46,17 +47,31 @@ class UserPatch(Patch):
     role: Role | None = None
 
 
+class PasswordReset(Input):
+    password: Password
+
+
+class RecordArchive(Input):
+    archived: bool
+
+
 class CustomerCreate(Input):
     name: Name
     phone: Phone | None = None
+    email: ContactEmail | None = None
     owner_id: UUID | None = None
 
 
 class CustomerPatch(Patch):
-    nullable = {"phone"}
+    nullable = {"phone", "email"}
     name: Name | None = None
     phone: Phone | None = None
+    email: ContactEmail | None = None
     owner_id: UUID | None = None
+
+
+class CustomerNoteCreate(Input):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
 class DealCreate(Input):
@@ -80,14 +95,16 @@ class TaskCreate(Input):
     deal_id: UUID | None = None
     title: Name
     status: TaskStatus = TaskStatus.OPEN
+    due_date: date | None = None
 
 
 class TaskPatch(Patch):
-    nullable = {"deal_id"}
+    nullable = {"deal_id", "due_date"}
     assigned_to: UUID | None = None
     deal_id: UUID | None = None
     title: Name | None = None
     status: TaskStatus | None = None
+    due_date: date | None = None
 
 
 class RecordOut(BaseModel):
@@ -102,6 +119,7 @@ class UserOut(RecordOut):
     login: str
     role: Role
     email: str | None
+    archived_at: datetime | None
 
 
 class LoginOut(BaseModel):
@@ -113,7 +131,16 @@ class LoginOut(BaseModel):
 class CustomerOut(RecordOut):
     name: str
     phone: str | None
+    email: str | None
     owner_id: UUID
+    archived_at: datetime | None
+
+
+class CustomerNoteOut(BaseModel):
+    id: UUID
+    text: str
+    author_login: str
+    created_at: datetime
 
 
 class DealOut(RecordOut):
@@ -122,13 +149,16 @@ class DealOut(RecordOut):
     title: str
     amount: Decimal
     status: DealStatus
+    archived_at: datetime | None
 
 
 class TaskOut(RecordOut):
     assigned_to: UUID
     deal_id: UUID | None
+    deal_title: str | None = None
     title: str
     status: TaskStatus
+    due_date: date | None
 
 
 class Summary(BaseModel):

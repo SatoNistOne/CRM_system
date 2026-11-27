@@ -24,7 +24,7 @@
   --red-bg: #452a34;
 }
 body { margin: 0; background: var(--canvas); color: var(--text); font: 14px/1.45 var(--body); }
-button, input, select, summary { font: inherit; }
+button, input, select, textarea, summary { font: inherit; }
 button, a, summary { -webkit-tap-highlight-color: transparent; }
 button, summary { cursor: pointer; }
 button { color: inherit; }
@@ -56,6 +56,8 @@ small { font-size: 12px; }
 .button:hover { background: var(--tint); }
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .button.primary:hover { filter: brightness(.92); }
+.button.danger { color: var(--red); }
+.button.danger:hover { background: var(--red-bg); }
 .button .ico { width: 16px; height: 16px; flex-basis: 16px; }
 .panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 17px; }
@@ -90,7 +92,7 @@ small { font-size: 12px; }
 .record-meta { font-size: 12px; margin-top: 3px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-bottom: 12px; }
 .toolbar label { display: flex; align-items: center; gap: 7px; }
-input, select {
+input, select, textarea {
   min-height: 38px; min-width: 0; padding: 7px 10px; border: 1px solid var(--line);
   border-radius: var(--radius); background: var(--surface); color: var(--text);
 }
@@ -116,8 +118,17 @@ dialog::backdrop { background: #101b2a86; }
 .icon-button:hover { background: var(--tint); }
 .fields { display: grid; gap: 12px; padding: 17px 20px; }
 .fields label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; font-weight: 650; min-width: 0; }
-.fields input, .fields select { width: 100%; font-size: 14px; font-weight: 420; }
+.fields input, .fields select, .fields textarea { width: 100%; font-size: 14px; font-weight: 420; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; padding: 14px 20px; border-top: 1px solid var(--line); }
+.archive-list { display: grid; gap: 16px; }
+.overdue { color: var(--red); font-weight: 650; }
+.customer-history { border-top: 1px solid var(--line); }
+.note-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.note-list li { border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }
+.note-list p { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-form { display: grid; gap: 8px; justify-items: start; }
+.note-form label { width: 100%; }
+.note-form textarea { resize: vertical; }
 .notice { z-index: 4; position: fixed; right: 18px; bottom: 16px; padding: 10px 14px; background: var(--text); color: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
 @media (max-width: 640px) {
   .user > span:last-child { display: none; }
@@ -194,7 +205,7 @@ dialog::backdrop { background: #101b2a86; }
   .rail { min-height: 0; position: fixed; z-index: 3; bottom: 0; width: 100%; }
   .rail .brand, .rail .user, .topline-start { display: none; }
   .rail nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 0 env(safe-area-inset-bottom); }
-  .rail .nav-link { min-height: 57px; justify-content: center; flex-direction: column; gap: 2px; padding: 0; border: 0; border-top: 3px solid transparent; font-size: 11px; }
+  .rail .nav-link { min-height: 57px; justify-content: center; flex-direction: column; gap: 2px; padding: 0; border: 0; border-top: 3px solid transparent; font-size: clamp(9px, 2.7vw, 11px); }
   .mobile-brand { display: flex; }
   .topline { height: 57px; padding: 0 12px; }
   #screen { padding: 16px 12px 75px; }

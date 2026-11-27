@@ -4,7 +4,7 @@ import { Login } from "./Login";
 import { connectNotifications } from "./realtime";
 import { RecordDialog, type Editor } from "./RecordDialog";
 import { CustomerTable, Dashboard, DealTable, findRecord, NewRecord, TaskTable, UserTable, type Kind } from "./Records";
-import { Brand, ErrorBox, Icon, PageHeading, roles, sections, stages, type Page } from "./ui";
+import { Brand, ErrorBox, Icon, isOverdue, PageHeading, roles, sections, stages, type Page } from "./ui";
 
 const sessionExpired = "Сессия истекла. Войди снова.";
 const descriptions: Record<Page, string> = {
@@ -13,6 +13,7 @@ const descriptions: Record<Page, string> = {
   deals: "Сделки и ответственные",
   tasks: "Поручения и исполнители",
   users: "Доступ сотрудников к CRM",
+  archive: "Архивные записи и завершённые задачи",
 };
 
 function currentRoute(): { page: Page; status: DealStatus | "" } {
@@ -55,6 +56,9 @@ function Authenticated({ origin, session, theme, logout }: {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
+  const [assignee, setAssignee] = useState("");
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [today, setToday] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -67,18 +71,34 @@ function Authenticated({ origin, session, theme, logout }: {
   const request = useMemo(() => api(origin, token), [origin, token]);
   const expire = useCallback(() => logout(token, sessionExpired), [logout, token]);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
+  const handleRequestError = useCallback((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) expire();
+    if (error instanceof ApiError && [403, 404].includes(error.status)) refresh();
+  }, [expire, refresh]);
 
   useEffect(() => {
     function handleRoute() {
-      setRoute(currentRoute());
+      const next = currentRoute();
+      setRoute(next);
       setEditor(undefined);
-      setSearch("");
+      if (next.page !== route.page) {
+        setSearch("");
+        setAssignee("");
+        setOverdueOnly(false);
+      }
       window.scrollTo(0, 0);
       requestAnimationFrame(() => document.querySelector<HTMLElement>("#screen h1")?.focus({ preventScroll: true }));
     }
     window.addEventListener("hashchange", handleRoute);
     return () => window.removeEventListener("hashchange", handleRoute);
-  }, []);
+  }, [route.page]);
+
+  useEffect(() => {
+    const tomorrow = new Date(today);
+    tomorrow.setHours(24, 0, 0, 0);
+    const timer = setTimeout(() => setToday(new Date()), Math.max(0, tomorrow.getTime() - Date.now()));
+    return () => clearTimeout(timer);
+  }, [today]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -118,8 +138,19 @@ function Authenticated({ origin, session, theme, logout }: {
       if (kind === "deals" && route.status && "status" in changes && changes.status !== route.status) location.hash = "#deals";
       refresh();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) expire();
-      if (error instanceof ApiError && [403, 404].includes(error.status)) refresh();
+      handleRequestError(error);
+      throw error;
+    }
+  }
+
+  async function mutate(path: string, options: { method: "PATCH" | "DELETE"; body?: object }, message: string) {
+    try {
+      await request<void>(path, options);
+      setEditor(undefined);
+      setNotice(message);
+      refresh();
+    } catch (error) {
+      handleRequestError(error);
       throw error;
     }
   }
@@ -149,10 +180,24 @@ function Authenticated({ origin, session, theme, logout }: {
   const editorVisible = !!(editor && (editor.kind !== "users" || admin) && (!editor.id || item));
   const sidebarLabel = collapsed ? "Развернуть меню" : "Свернуть меню";
   const chromeStyle = { "--section-count": nav.length } as CSSProperties;
-  const customerQuery = search.trim().toLocaleLowerCase("ru");
+  const query = search.trim().toLocaleLowerCase("ru");
   const customers = workspace?.customers.filter(customer =>
-    !customerQuery || [customer.name, customer.phone ?? ""].some(value => value.toLocaleLowerCase("ru").includes(customerQuery))
+    !query || [customer.name, customer.phone ?? "", customer.email ?? ""].some(value => value.toLocaleLowerCase("ru").includes(query))
   ) ?? [];
+  const deals = workspace?.deals.filter(deal =>
+    (!route.status || deal.status === route.status) && (!assignee || deal.assigned_to === assignee)
+    && deal.title.toLocaleLowerCase("ru").includes(query)
+  ) ?? [];
+  const tasks = workspace?.tasks.filter(task =>
+    (!overdueOnly || isOverdue(task, today)) && (!assignee || task.assigned_to === assignee)
+  ) ?? [];
+  const people = workspace ? [...workspace.users, ...workspace.archivedUsers] : [];
+  const assigneeFilter = admin && <label>Ответственный<select value={assignee} onChange={event => setAssignee(event.target.value)}>
+    <option value="">Все сотрудники</option>
+    {people.map(person => <option key={person.id} value={person.id}>
+      {person.login}{person.archived_at ? " (архив)" : ""}
+    </option>)}
+  </select></label>;
 
   return <div className="chrome" data-sidebar={collapsed ? "collapsed" : "expanded"} style={chromeStyle}>
     <a href="#screen" className="skip-link" onClick={event => {
@@ -188,32 +233,64 @@ function Authenticated({ origin, session, theme, logout }: {
       </header>
       <main id="screen" aria-busy={loading && !workspace}>
         <PageHeading title={sections[active]} description={descriptions[active]}>
-          {workspace && <NewRecord kind={newKind} onClick={() => setEditor({ kind: newKind, edit: true })}/>}
+          {workspace && newKind !== "archive" && <NewRecord kind={newKind} onClick={() => setEditor({ kind: newKind, edit: true })}/>}
         </PageHeading>
         {error && <><ErrorBox message={error}/><button className="button" type="button" onClick={refresh}>Повторить</button></>}
         {!workspace && loading && <p className="panel workspace-state" role="status">Загружаем данные…</p>}
-        {workspace && active === "dashboard" && <Dashboard data={workspace} open={open} complete={complete} saving={saving}/>}
+        {workspace && active === "dashboard" && <Dashboard data={workspace} today={today} open={open} complete={complete} saving={saving}/>}
         {workspace && active === "customers" && <>
           <div className="toolbar"><label htmlFor="customer-search">Поиск</label>
-            <input id="customer-search" type="search" maxLength={160} placeholder="Имя или телефон" value={search} onChange={event => setSearch(event.target.value)}/>
+            <input id="customer-search" type="search" maxLength={160} placeholder="Имя, телефон или почта" value={search} onChange={event => setSearch(event.target.value)}/>
             <span className="count muted">Найдено: {customers.length}</span></div>
           <section className="panel"><CustomerTable customers={customers} data={workspace} open={open}/></section>
         </>}
         {workspace && active === "deals" && <>
-          <div className="toolbar"><label>Статус<select value={route.status} onChange={event => {
+          <div className="toolbar">
+            <label>Поиск<input type="search" maxLength={160} placeholder="Название сделки" value={search}
+              onChange={event => setSearch(event.target.value)}/></label>
+            <label>Статус<select value={route.status} onChange={event => {
             location.hash = "deals" + (event.target.value ? "/" + event.target.value : "");
-          }}><option value="">Все статусы</option>
-            {Object.entries(stages).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select></label></div>
-          <section className="panel"><DealTable deals={workspace.deals.filter(deal => !route.status || deal.status === route.status)} data={workspace} open={open}/></section>
+            }}><option value="">Все статусы</option>
+              {Object.entries(stages).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select></label>
+            {assigneeFilter}
+          </div>
+          <section className="panel"><DealTable deals={deals} data={workspace} open={open}/></section>
         </>}
-        {workspace && active === "tasks" && <section className="panel"><TaskTable data={workspace} open={open}/></section>}
-        {workspace && active === "users" && <section className="panel"><UserTable data={workspace} open={open}/></section>}
+        {workspace && active === "tasks" && <>
+          <div className="toolbar">
+            <label>Срок<select value={overdueOnly ? "overdue" : ""} onChange={event => setOverdueOnly(event.target.value === "overdue")}>
+              <option value="">Все открытые</option><option value="overdue">Просроченные</option>
+            </select></label>
+            {assigneeFilter}
+          </div>
+          <section className="panel"><TaskTable tasks={tasks} data={workspace} today={today} open={open}/></section>
+        </>}
+        {workspace && active === "users" && <section className="panel"><UserTable users={workspace.users} open={open}/></section>}
+        {workspace && active === "archive" && <div className="archive-list">
+          <section className="panel">
+            <div className="panel-head"><h2>Завершённые задачи</h2></div>
+            <TaskTable tasks={workspace.archivedTasks} data={workspace} today={today} open={open} archived/>
+          </section>
+          <section className="panel">
+            <div className="panel-head"><h2>Клиенты</h2></div>
+            <CustomerTable customers={workspace.archivedCustomers} data={workspace} open={open} archived/>
+          </section>
+          <section className="panel">
+            <div className="panel-head"><h2>Сделки</h2></div>
+            <DealTable deals={workspace.archivedDeals} data={workspace} open={open} archived/>
+          </section>
+          {admin && <section className="panel">
+            <div className="panel-head"><h2>Отключённые сотрудники</h2></div>
+            <UserTable users={workspace.archivedUsers} open={open} archived/>
+          </section>}
+        </div>}
       </main>
     </div>
     {workspace && editor && editorVisible && <RecordDialog key={editor.kind + (editor.id ?? "") + editor.edit}
-      editor={editor} item={item} data={workspace} close={() => setEditor(undefined)}
-      edit={() => setEditor({ ...editor, edit: true })} save={save}/>}
+      editor={editor} item={item} data={workspace} today={today} close={() => setEditor(undefined)}
+      edit={() => setEditor({ ...editor, edit: true })} save={save} mutate={mutate}
+      request={request} onRequestError={handleRequestError}/>}
     {notice && <div className="notice" role="status">{notice}</div>}
   </div>;
 }

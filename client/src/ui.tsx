@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { DealStatus, Role, TaskStatus } from "./api";
+import type { DealStatus, Role, Task, TaskStatus } from "./api";
 
 export const sections = {
   dashboard: "Сводка",
@@ -7,6 +7,7 @@ export const sections = {
   deals: "Сделки",
   tasks: "Задачи",
   users: "Сотрудники",
+  archive: "Архив",
 } as const;
 
 export type Page = keyof typeof sections;
@@ -17,6 +18,7 @@ const icons = {
   deals: <><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M3 12a20 20 0 0 0 18 0m-9 1v3"/></>,
   tasks: <><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 5V3m8 2V3M8 13l3 3 5-5"/></>,
   users: <><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="1.5"/><path d="M5.5 15h5M13 10h5m-5 4h5"/></>,
+  archive: <><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9m-9 4h4"/></>,
   brand: <path d="M4 20V4h5v7l6-7h5l-7 8 7 8h-5l-6-7v7z"/>,
   plus: <path d="M12 5v14M5 12h14"/>,
   close: <path d="m6 6 12 12M18 6 6 18"/>,
@@ -39,11 +41,11 @@ export function PageHeading({ title, description, children }: { title: string; d
 }
 
 export const stages: Record<DealStatus, string> = {
-  new: "Новые", in_progress: "В работе", won: "Выиграны", lost: "Проиграны",
+  new: "Новые", in_progress: "В работе", won: "Заключены", lost: "Не состоялись",
 };
 
 export const statuses: Record<DealStatus | TaskStatus, string> = {
-  new: "Новая", in_progress: "В работе", won: "Выиграна", lost: "Проиграна",
+  new: "Новая", in_progress: "В работе", won: "Заключена", lost: "Не состоялась",
   open: "Открыта", done: "Готова",
 };
 
@@ -52,6 +54,19 @@ export const roles: Record<Role, string> = { admin: "Администратор"
 export function Status({ value }: { value: keyof typeof statuses }) {
   const css = value === "in_progress" ? "progress" : value;
   return <span className={"status " + css}>{statuses[value]}</span>;
+}
+
+export function isOverdue(task: Task, today: Date): boolean {
+  return Boolean(task.status === "open" && task.due_date
+    && new Date(task.due_date + "T23:59:59.999").getTime() < today.getTime());
+}
+
+export function TaskDeadline({ task, today }: { task: Task; today: Date }) {
+  if (!task.due_date) return <>—</>;
+  const overdue = isOverdue(task, today);
+  return <time className={overdue ? "overdue" : undefined} dateTime={task.due_date}>
+    {new Date(task.due_date + "T00:00:00").toLocaleDateString("ru-RU")}{overdue && " · Просрочена"}
+  </time>;
 }
 
 const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 2, minimumFractionDigits: 0 });

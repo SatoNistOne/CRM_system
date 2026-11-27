@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import type { Customer, Deal, DealStatus, Task, User, Workspace } from "./api";
-import { Icon, Money, roles, stages, Status } from "./ui";
+import { Icon, Money, roles, stages, Status, TaskDeadline } from "./ui";
 
 export type Kind = "customers" | "deals" | "tasks" | "users";
 export type RecordItem = Customer | Deal | Task | User;
@@ -14,19 +14,20 @@ export const recordLabels: Record<Kind, { one: string; add: string; title: strin
 };
 
 export function findRecord(data: Workspace, kind: Kind, id: string): RecordItem | undefined {
-  return data[kind].find(item => item.id === id);
+  const archive = {
+    customers: data.archivedCustomers, deals: data.archivedDeals, tasks: data.archivedTasks, users: data.archivedUsers,
+  };
+  return data[kind].find(item => item.id === id) ?? archive[kind].find(item => item.id === id);
 }
 
 export function ownerLabel(data: Workspace, id: string) {
-  return data.users.find(user => user.id === id)?.login ?? "—";
+  return data.users.find(user => user.id === id)?.login
+    ?? data.archivedUsers.find(user => user.id === id)?.login ?? "—";
 }
 
 export function customerLabel(data: Workspace, id: string | null) {
-  return data.customers.find(customer => customer.id === id)?.name ?? "—";
-}
-
-export function dealLabel(data: Workspace, id: string | null) {
-  return data.deals.find(deal => deal.id === id)?.title ?? "—";
+  return data.customers.find(customer => customer.id === id)?.name
+    ?? data.archivedCustomers.find(customer => customer.id === id)?.name ?? "—";
 }
 
 export function NewRecord({ kind, onClick }: { kind: Kind; onClick: () => void }) {
@@ -72,7 +73,9 @@ function rowName(label: string, onClick: () => void, meta?: string) {
     {meta && meta !== "—" && <span className="record-meta">{meta}</span>}</>;
 }
 
-export function DealTable({ deals, data, open, summary = false }: { deals: Deal[]; data: Workspace; open: OpenRecord; summary?: boolean }) {
+export function DealTable({ deals, data, open, summary = false, archived = false }: {
+  deals: Deal[]; data: Workspace; open: OpenRecord; summary?: boolean; archived?: boolean;
+}) {
   const headers = [cell("Сделка"), cell("Статус"), cell("Сумма", "amount")];
   if (!summary) headers.push(cell("Ответственный", "desktop-cell"));
   const rows = deals.map(deal => ({
@@ -84,11 +87,13 @@ export function DealTable({ deals, data, open, summary = false }: { deals: Deal[
       ...(!summary ? [cell(ownerLabel(data, deal.assigned_to), "desktop-cell")] : []),
     ],
   }));
-  return <Table label={summary ? "Последние сделки" : "Сделки"} rows={rows} headers={headers}/>;
+  return <Table label={summary ? "Последние сделки" : archived ? "Архив сделок" : "Сделки"} rows={rows} headers={headers}/>;
 }
 
-export function CustomerTable({ customers, data, open }: { customers: Customer[]; data: Workspace; open: OpenRecord }) {
-  return <Table label="Клиенты" headers={[cell("Клиент"), cell("Телефон", "desktop-cell"), cell("Владелец")]}
+export function CustomerTable({ customers, data, open, archived = false }: {
+  customers: Customer[]; data: Workspace; open: OpenRecord; archived?: boolean;
+}) {
+  return <Table label={archived ? "Архив клиентов" : "Клиенты"} headers={[cell("Клиент"), cell("Телефон", "desktop-cell"), cell("Владелец")]}
     rows={customers.map(customer => ({
       id: customer.id,
       cells: [
@@ -100,30 +105,39 @@ export function CustomerTable({ customers, data, open }: { customers: Customer[]
     }))}/>;
 }
 
-export function TaskTable({ data, open }: { data: Workspace; open: OpenRecord }) {
-  return <Table label="Задачи" headers={[cell("Задача"), cell("Статус"), cell("Исполнитель", "desktop-cell")]}
-    rows={data.tasks.map(task => ({
+export function TaskTable({ tasks, data, today, open, archived = false }: {
+  tasks: Task[]; data: Workspace; today: Date; open: OpenRecord; archived?: boolean;
+}) {
+  return <Table label={archived ? "Завершённые задачи" : "Задачи"}
+    headers={[cell("Задача"), cell("Статус"), cell("Срок"), cell("Исполнитель", "desktop-cell")]}
+    rows={tasks.map(task => ({
       id: task.id,
       cells: [
-        cell(rowName(task.title, () => open("tasks", task.id), dealLabel(data, task.deal_id))),
+        cell(rowName(task.title, () => open("tasks", task.id), task.deal_title ?? undefined)),
         cell(<Status value={task.status}/>),
+        cell(<TaskDeadline task={task} today={today}/>),
         cell(ownerLabel(data, task.assigned_to), "desktop-cell"),
       ],
     }))}/>;
 }
 
-export function UserTable({ data, open }: { data: Workspace; open: OpenRecord }) {
-  return <Table label="Сотрудники" headers={[cell("Логин"), cell("Роль"), cell("Почта", "desktop-cell")]}
-    rows={data.users.map(user => ({
+export function UserTable({ users, open, archived = false }: { users: User[]; open: OpenRecord; archived?: boolean }) {
+  const headers = [cell("Логин"), cell("Роль"), cell("Почта", "desktop-cell")];
+  if (archived) headers.push(cell("Отключён"));
+  return <Table label={archived ? "Архив сотрудников" : "Сотрудники"} headers={headers}
+    rows={users.map(user => ({
       id: user.id,
-      cells: [cell(rowName(user.login, () => open("users", user.id))), cell(roles[user.role]), cell(user.email || "—", "desktop-cell")],
+      cells: [
+        cell(rowName(user.login, () => open("users", user.id))), cell(roles[user.role]), cell(user.email || "—", "desktop-cell"),
+        ...(archived ? [cell(user.archived_at ? new Date(user.archived_at).toLocaleDateString("ru-RU") : "—")] : []),
+      ],
     }))}/>;
 }
 
-export function Dashboard({ data, open, complete, saving }: {
-  data: Workspace; open: OpenRecord; complete: (task: Task) => void; saving: ReadonlySet<string>;
+export function Dashboard({ data, today, open, complete, saving }: {
+  data: Workspace; today: Date; open: OpenRecord; complete: (task: Task) => void; saving: ReadonlySet<string>;
 }) {
-  const openTasks = data.tasks.filter(task => task.status === "open");
+  const openTasks = data.tasks;
   return <>
     <div className="metrics" aria-label="Сделки по статусам">
       {(Object.keys(stages) as DealStatus[]).map(stage => {
@@ -141,8 +155,8 @@ export function Dashboard({ data, open, complete, saving }: {
           {openTasks.slice(0, 5).map(task => <li key={task.id}>
             <button type="button" onClick={() => open("tasks", task.id)}>
               <span><span className="record-name">{task.title}</span>
-                {task.deal_id && <span className="record-meta">{dealLabel(data, task.deal_id)}</span>}</span>
-              <Status value="open"/>
+                {task.deal_title && <span className="record-meta">{task.deal_title}</span>}</span>
+              {task.due_date ? <TaskDeadline task={task} today={today}/> : <Status value="open"/>}
             </button>
             <button type="button" className="queue-done" onClick={() => complete(task)} disabled={saving.has(task.id)}
               aria-label={"Отметить готовой: " + task.title} title="Отметить готовой"><Icon name="check"/></button>

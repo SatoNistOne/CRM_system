@@ -3,7 +3,7 @@ import { lanOrigin } from "./lan-config.ts";
 
 const localOrigin = "http://127.0.0.1:5173";
 const proxy: Record<string, ProxyOptions> = {
-  "^/(auth|users|customers|deals|tasks|stats|ws)(/|$)": {
+  "^/(auth|users|customers|deals|tasks|stats|ws)([/?]|$)": {
     target: "http://127.0.0.1:8000",
     ws: true,
     configure(server) {

@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from app.core.security import read_token
+from app.models import Role
 from app.repositories.crm import Repository
 from app.services.crm import Change, Problem, notification_kind, session_user
 
@@ -31,11 +32,13 @@ class Notifications:
                 queue.put_nowait(event)
 
 
-def notification_for(session_factory, user_id: UUID, event: Change | UUID) -> str | None:
-    if isinstance(event, UUID):
-        return "records.invalidated" if user_id == event else None
+def notification_for(session_factory, user_id: UUID, auth_version: int, event: Change | UUID) -> str | None:
     with session_factory() as session:
-        return notification_kind(Repository(session), user_id, event)
+        repo = Repository(session)
+        user = session_user(repo, user_id, auth_version)
+        if isinstance(event, UUID):
+            return "records.invalidated" if user.id == event or user.role == Role.ADMIN else None
+        return notification_kind(repo, user, event)
 
 
 @router.websocket("/ws/notifications")
@@ -51,11 +54,11 @@ async def subscribe(socket: WebSocket):
         message = await asyncio.wait_for(socket.receive_text(), timeout=5)
         if len(message) > 4096:
             raise ValueError("Invalid token")
-        user_id, expires = read_token(message, settings)
+        user_id, expires, auth_version = read_token(message, settings)
 
         def check_session() -> None:
             with session_factory() as session:
-                session_user(Repository(session), user_id)
+                session_user(Repository(session), user_id, auth_version)
 
         await run_in_threadpool(check_session)
     except WebSocketDisconnect:
@@ -89,7 +92,11 @@ async def subscribe(socket: WebSocket):
             if change is None:
                 await socket.close(code=1013)
                 break
-            kind = await run_in_threadpool(notification_for, session_factory, user_id, change)
+            try:
+                kind = await run_in_threadpool(notification_for, session_factory, user_id, auth_version, change)
+            except Problem:
+                await socket.close(code=4401)
+                break
             if kind and time() < expires:
                 await socket.send_json({"type": kind})
             event = asyncio.create_task(queue.get())

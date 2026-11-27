@@ -19,18 +19,18 @@ def verify_password(password_hash: str | None, password: str) -> bool:
         return False
 
 
-def issue_token(user_id: UUID, settings: Settings) -> tuple[str, datetime]:
+def issue_token(user_id: UUID, auth_version: int, settings: Settings) -> tuple[str, datetime]:
     now = datetime.now(timezone.utc)
     expires = now + timedelta(minutes=settings.token_minutes)
     token = jwt.encode(
-        {"sub": str(user_id), "iat": now, "exp": expires, "aud": "kontur-crm"},
+        {"sub": str(user_id), "ver": auth_version, "iat": now, "exp": expires, "aud": "kontur-crm"},
         settings.jwt_secret,
         algorithm="HS256",
     )
     return token, expires
 
 
-def read_token(token: str, settings: Settings) -> tuple[UUID, float]:
+def read_token(token: str, settings: Settings) -> tuple[UUID, float, int]:
     claims = jwt.decode(
         token,
         settings.jwt_secret,
@@ -38,4 +38,4 @@ def read_token(token: str, settings: Settings) -> tuple[UUID, float]:
         audience="kontur-crm",
         options={"require": ["sub", "exp", "iat"]},
     )
-    return UUID(claims["sub"]), float(claims["exp"])
+    return UUID(claims["sub"]), float(claims["exp"]), int(claims.get("ver", 0))
